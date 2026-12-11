@@ -135,7 +135,8 @@ describe("collectors' parsing", () => {
   it("summarizes the NWS periods into high, low and rain chance", () => {
     const p = (name: string, isDaytime: boolean, temperature: number, rain: number | null) => ({
       name,
-      startTime: "",
+      startTime: `start-${name}`,
+      endTime: `end-${name}`,
       isDaytime,
       temperature,
       probabilityOfPrecipitation: { value: rain },
@@ -146,6 +147,11 @@ describe("collectors' parsing", () => {
       low_f: 30,
       rain_chance: 60,
       summary: "Today",
+      periods: [
+        { name: "Today", start: "start-Today", end: "end-Today", temp_f: 44 },
+        { name: "Tonight", start: "start-Tonight", end: "end-Tonight", temp_f: 30 },
+        { name: "Sat", start: "start-Sat", end: "end-Sat", temp_f: 50 },
+      ].map((x) => expect.objectContaining(x)),
     });
   });
 
