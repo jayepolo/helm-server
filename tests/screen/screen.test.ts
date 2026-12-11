@@ -5,6 +5,7 @@ import { summarize } from "@/collectors/forecast";
 import { senderName } from "@/collectors/mail";
 import { recordError, recordOk } from "@/collectors/state";
 import { toReading } from "@/collectors/weather";
+import { hourlyUrl, toTrend } from "@/collectors/hourly";
 import { summarize as summarizeMarket } from "@/collectors/markets";
 import { buildScreen, pickTasks, todayIn } from "@/screen/build";
 import { addProject, addTask } from "@/tasks/service";
@@ -44,7 +45,7 @@ describe("GET /api/v1/screen", () => {
     await recordError(db(), "mail", "not configured");
     const res = await get(READ);
     const body = await res.json();
-    expect(Object.keys(body.panels).sort()).toEqual(["forecast", "mail", "markets", "projects", "systems", "tasks", "weather"]);
+    expect(Object.keys(body.panels).sort()).toEqual(["forecast", "hourly", "mail", "markets", "projects", "systems", "tasks", "weather"]);
     expect(body.panels.weather).toMatchObject({ stale: false, error: null });
     expect(body.panels.mail).toMatchObject({ stale: true, error: "not configured", data: null });
     expect(body.panels.systems).toMatchObject({ stale: true, data: null });
@@ -110,6 +111,18 @@ describe("collectors' parsing", () => {
       { day: "2026-12-11", close: 7046.57 },
     ]);
     expect(() => summarizeMarket({ chart: { result: null, error: "x" } })).toThrow(/no chart/);
+  });
+
+  it("turns Open-Meteo's hourly arrays into one row per hour", () => {
+    const t = toTrend("warwick", {
+      hourly: { time: [0, 3600], temperature_2m: [40.5, null], precipitation_probability: [10, 80], precipitation: [0, 0.12] },
+    });
+    expect(t.hours).toEqual([
+      { at: "1970-01-01T00:00:00.000Z", temp_f: 40.5, precip_chance: 10, precip_in: 0 },
+      { at: "1970-01-01T01:00:00.000Z", temp_f: null, precip_chance: 80, precip_in: 0.12 },
+    ]);
+    expect(() => toTrend("x", {})).toThrow(/no hours/);
+    expect(hourlyUrl(41.7, -71.47)).toMatch(/past_hours=6&forecast_hours=48/);
   });
 
 
