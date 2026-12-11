@@ -7,8 +7,10 @@
 3. **Obsidian import.** `scripts/import-vault.ts` in this repo, keyed by
    source_ref so a rerun changes nothing. Ran on prod 2026-12-11 with
    `--since 2026-09-12` (62 tasks); PR #3.
-4. **Restore test.** Restore a nightly backup of the prod database and check
-   it matches.
+4. **Restore test.** Done 2026-12-11: the tanzu2 backup-runner dump restored
+   into a scratch postgres:17 on tanzu2 matched prod exactly (13 projects, 63
+   tasks, 64 events, same task checksum, append-only triggers present). Not
+   yet tested: decrypting the offsite copy with the age key.
 5. **Projects feed.** Claude Code hook, GitHub, summaries (SUMM-01 only;
    SUMM-02 needs the claude.ai connector).
 6. **Collectors and the screen API**, then the dashboard repo.
