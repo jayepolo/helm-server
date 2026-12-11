@@ -1,7 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { POST as actionPOST } from "@/app/api/v1/tasks/[id]/[action]/route";
+import { PUT as orderPUT } from "@/app/api/v1/projects/order/route";
 import { PATCH } from "@/app/api/v1/tasks/[id]/route";
-import { addTask, getTask } from "@/tasks/service";
+import { addProject, addTask, getTask, listProjects } from "@/tasks/service";
 import { ACTOR, closeDb, db, resetDb, TOKEN } from "../helpers";
 
 // The dashboard's token is "dashboard" in HELM_READ_TOKENS (tests/setup-env.ts).
@@ -49,5 +50,18 @@ describe("REST task writes", () => {
     const dropped = await act(t.id, "drop", TOKEN, { reason: "not needed" });
     expect((await dropped.json()).task.status).toBe("dropped");
     expect((await act("00000000-0000-0000-0000-000000000000", "complete", DASH)).status).toBe(404);
+  });
+});
+
+describe("REST project order", () => {
+  it("lets the dashboard token set the order, and refuses bad input", async () => {
+    for (const slug of ["a", "b", "c"]) await addProject(db(), { slug, name: slug });
+    const ok = await orderPUT(req("PUT", DASH, { slugs: ["c", "a"] }));
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).order).toEqual(["c", "a", "b"]);
+    expect((await listProjects(db())).map((p) => p.slug)).toEqual(["c", "a", "b"]);
+    expect((await orderPUT(req("PUT", null, { slugs: ["a"] }))).status).toBe(401);
+    expect((await orderPUT(req("PUT", DASH, { slugs: ["zzz"] }))).status).toBe(404);
+    expect((await orderPUT(req("PUT", DASH, { slugs: [] }))).status).toBe(400);
   });
 });

@@ -12,6 +12,9 @@ export const projects = pgTable("projects", {
   slug: text("slug").notNull().unique(),
   name: text("name").notNull(),
   status: projectStatus("status").notNull().default("active"),
+  // Jay's order for the dashboard and list_projects: lowest first. Set by
+  // dragging projects on the screen; a new project goes to the end.
+  position: integer("position").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   version: integer("version").notNull().default(1),

@@ -6,8 +6,10 @@ import {
   addProjectInput,
   addTaskInput,
   listTasksInput,
+  reorderProjectsInput,
   taskPatch,
   type AddProjectInput,
+  type ReorderProjectsInput,
   type AddTaskInput,
   type ListTasksInput,
   type TaskPatch,
@@ -321,7 +323,7 @@ export async function listProjects(db: Db) {
       open_tasks: sql<number>`(select count(*)::int from tasks t where t.project_id = "projects"."id" and t.status = 'open')`,
     })
     .from(projects)
-    .orderBy(asc(projects.slug));
+    .orderBy(asc(projects.position), asc(projects.slug));
   return rows;
 }
 
@@ -329,9 +331,38 @@ export async function addProject(db: Db, input: AddProjectInput) {
   const p = addProjectInput.parse(input);
   const [row] = await db
     .insert(projects)
-    .values({ slug: p.slug, name: p.name })
+    .values({ slug: p.slug, name: p.name, position: sql`(select coalesce(max(position), -1) + 1 from projects)` })
     .onConflictDoNothing({ target: projects.slug })
     .returning({ slug: projects.slug, name: projects.name, status: projects.status });
   if (!row) throw new InvalidStateError(`project "${p.slug}" already exists`);
   return row;
+}
+
+// Sets Jay's project order. The named slugs come first, in the order given;
+// every other project follows in its current order. Only rows whose position
+// moves are touched (and get a new version). Unknown slugs change nothing.
+export async function reorderProjects(db: Db, input: ReorderProjectsInput) {
+  const { slugs } = reorderProjectsInput.parse(input);
+  return db.transaction(async (tx) => {
+    // Lock the table's rows so two reorders can't interleave.
+    const all = await tx
+      .select({ id: projects.id, slug: projects.slug, position: projects.position })
+      .from(projects)
+      .orderBy(asc(projects.position), asc(projects.slug))
+      .for("update");
+    const bySlug = new Map(all.map((p) => [p.slug, p]));
+    const unknown = slugs.filter((s) => !bySlug.has(s));
+    if (unknown.length) throw new NotFoundError(`project${unknown.length > 1 ? "s" : ""} ${unknown.map((s) => `"${s}"`).join(", ")}`);
+    const named = new Set(slugs);
+    const order = [...slugs, ...all.filter((p) => !named.has(p.slug)).map((p) => p.slug)];
+    for (const [i, s] of order.entries()) {
+      const p = bySlug.get(s)!;
+      if (p.position === i) continue;
+      await tx
+        .update(projects)
+        .set({ position: i, version: sql`${projects.version} + 1`, updatedAt: sql`now()` })
+        .where(eq(projects.id, p.id));
+    }
+    return order;
+  });
 }
