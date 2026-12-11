@@ -11,10 +11,10 @@ weather, health) and the OAuth server for the claude.ai connector.
 The dashboard, helm.pololabs.io (jayepolo/helm-dashboard), has no database. It
 only reads helm-server.
 
-Authoritative docs (Claude Docs):
-- Helm charter: https://claude.ai/artifact/6PQ1iXKfm5WNHnttQwNKrr
-- Helm server PRD: https://claude.ai/artifact/G7mJEjRo2uF24vMFHxQ8EJ
-- Helm dashboard PRD: https://claude.ai/artifact/KAyZf7JSgyL8GNfrDohwrj
+Authoritative docs:
+- Helm charter: vault `Projects/Helm/charter.md` (section "Helm apps")
+- Helm server PRD: `.planning/PRD.md`
+- Helm dashboard PRD: vault `Projects/Helm/dashboard-prd.md` (moves to helm-dashboard when that repo exists)
 
 ## Core Value
 
