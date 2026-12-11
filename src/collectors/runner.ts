@@ -1,6 +1,7 @@
 import type { Db } from "@/db/client";
 import { collectForecast } from "./forecast";
 import { collectMail, NotConfigured } from "./mail";
+import { collectMarkets } from "./markets";
 import { recordError, recordOk } from "./state";
 import { collectSystems } from "./systems";
 import { collectWeather } from "./weather";
@@ -13,6 +14,7 @@ export const COLLECTORS = {
   forecast: { every: 60 * 60_000, staleAfter: 3 * 60 * 60_000, run: collectForecast },
   systems: { every: 2 * 60_000, staleAfter: 10 * 60_000, run: collectSystems },
   mail: { every: 5 * 60_000, staleAfter: 20 * 60_000, run: collectMail },
+  markets: { every: 5 * 60_000, staleAfter: 30 * 60_000, run: collectMarkets },
 } as const;
 
 export type CollectorName = keyof typeof COLLECTORS;
