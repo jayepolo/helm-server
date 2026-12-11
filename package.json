@@ -15,7 +15,8 @@
     "test:db": "tsx scripts/test-db.ts",
     "db:bootstrap": "tsx scripts/db-bootstrap.ts",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "import:vault": "tsx scripts/import-vault.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

@@ -186,7 +186,9 @@ export async function addTask(
   db: Db,
   input: AddTaskInput,
   actor: string,
-  origin: { source?: string; sourceRef?: string } = {},
+  // Where an imported task came from. detail (file, line and the like) goes
+  // into the "created" event, so the history says where the task was born.
+  origin: { source?: string; sourceRef?: string; detail?: Record<string, unknown> } = {},
 ): Promise<TaskView> {
   const t = addTaskInput.parse(input);
   return db.transaction(async (tx) => {
@@ -208,7 +210,8 @@ export async function addTask(
       })
       .returning({ id: tasks.id });
     const created = await readTask(tx, row.id);
-    await appendEvent(tx, created.id, "created", actor, created.version, { task: created });
+    const from = origin.sourceRef ? { origin: { source: created.source, ref: origin.sourceRef, ...origin.detail } } : {};
+    await appendEvent(tx, created.id, "created", actor, created.version, { task: created, ...from });
     return created;
   });
 }

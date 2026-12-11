@@ -57,6 +57,24 @@ npm run dev                       # http://localhost:3200
 A schema change goes in `src/db/schema/`, then `npm run db:generate`, and the
 migration is committed with it. CI fails if the two disagree.
 
+## Vault import (one time)
+
+`scripts/import-vault.ts` reads every open `- [ ]` / `- [/]` line in the
+vault's `tasks.md` files and adds it through the task service with
+`source = obsidian`. It never writes to the vault, and a second run adds
+nothing (each line's `source_ref` is its file plus a hash of its title).
+
+```bash
+npm run import:vault                                  # parse only
+IMPORT_DATABASE_URL=... npm run import:vault          # dry run against a DB
+IMPORT_DATABASE_URL=... npm run import:vault -- --apply
+# add --since YYYY-MM-DD to take only tasks created (➕) since then;
+# tasks with no ➕ date are still taken
+```
+
+`Projects/<Name>/` sets the project (created if missing); `[/]` tasks get the
+`in-progress` tag; the created event records the file, line and original text.
+
 ## Database roles
 
 - `helm_migrator` owns the database and runs migrations.
