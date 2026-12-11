@@ -43,12 +43,19 @@ function tokens(varName: TokenVar): TokenEntry[] {
 //
 // scope "write" (the default) accepts HELM_API_TOKENS only. scope "read" also
 // accepts the read-only HELM_READ_TOKENS, for GET endpoints like the screen.
-export function authenticate(req: Request, scope: "write" | "read" = "write"): Caller | null {
+// TASK_WRITERS: read-only tokens (by name) that may also change existing
+// tasks through /api/v1/tasks (edit, complete, reopen, drop). Kept in code so
+// the grant is reviewed like any other change. They still can't add tasks or
+// projects, and can't reach /mcp.
+export const TASK_WRITERS = new Set(["dashboard"]);
+
+export function authenticate(req: Request, scope: "write" | "read" | "tasks" = "write"): Caller | null {
   const header = req.headers.get("authorization") ?? "";
   const match = /^Bearer\s+(\S+)$/i.exec(header);
   if (!match) return null;
   const presented = digest(match[1]);
-  const pool = scope === "read" ? [...tokens("HELM_API_TOKENS"), ...tokens("HELM_READ_TOKENS")] : tokens("HELM_API_TOKENS");
+  const readers = scope === "read" ? tokens("HELM_READ_TOKENS") : scope === "tasks" ? tokens("HELM_READ_TOKENS").filter((t) => TASK_WRITERS.has(t.name)) : [];
+  const pool = [...tokens("HELM_API_TOKENS"), ...readers];
   let found: Caller | null = null;
   for (const entry of pool) {
     if (timingSafeEqual(entry.digest, presented)) found = { name: entry.name };
