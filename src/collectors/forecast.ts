@@ -8,6 +8,7 @@ import { PLACES } from "./places";
 type Period = {
   name: string;
   startTime: string;
+  endTime?: string;
   isDaytime: boolean;
   temperature: number;
   probabilityOfPrecipitation?: { value: number | null };
@@ -20,7 +21,9 @@ export type DayForecast = {
   low_f: number | null;
   rain_chance: number | null;
   summary: string | null;
-  periods: { name: string; temp_f: number; rain_chance: number | null; summary: string; daytime: boolean }[];
+  // start/end: when the period runs, so the dashboard can put its high or
+  // low on the hourly trend line.
+  periods: { name: string; start: string; end: string | null; temp_f: number; rain_chance: number | null; summary: string; daytime: boolean }[];
 };
 
 const forecastUrl = new Map<string, string>();
@@ -51,6 +54,8 @@ export function summarize(place: string, periods: Period[]): DayForecast {
     summary: first[0]?.shortForecast ?? null,
     periods: periods.slice(0, 4).map((p) => ({
       name: p.name,
+      start: p.startTime,
+      end: p.endTime ?? null,
       temp_f: p.temperature,
       rain_chance: p.probabilityOfPrecipitation?.value ?? null,
       summary: p.shortForecast,
