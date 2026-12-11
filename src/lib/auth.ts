@@ -44,9 +44,10 @@ function tokens(varName: TokenVar): TokenEntry[] {
 // scope "write" (the default) accepts HELM_API_TOKENS only. scope "read" also
 // accepts the read-only HELM_READ_TOKENS, for GET endpoints like the screen.
 // TASK_WRITERS: read-only tokens (by name) that may also change existing
-// tasks through /api/v1/tasks (edit, complete, reopen, drop). Kept in code so
-// the grant is reviewed like any other change. They still can't add tasks or
-// projects, and can't reach /mcp.
+// tasks through /api/v1/tasks (edit, complete, reopen, drop) and set the
+// project order (PUT /api/v1/projects/order). Kept in code so the grant is
+// reviewed like any other change. They still can't add tasks or projects,
+// and can't reach /mcp.
 export const TASK_WRITERS = new Set(["dashboard"]);
 
 export function authenticate(req: Request, scope: "write" | "read" | "tasks" = "write"): Caller | null {

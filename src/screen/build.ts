@@ -90,6 +90,7 @@ export async function buildScreen(db: Db, now = new Date()) {
       systems: panel("systems"),
       mail: panel("mail"),
       tasks: live(pickTasks(open, today)),
+      // In Jay's own order (projects.position), as listProjects returns it.
       projects: live(
         projects
           .filter((p) => p.status === "active")
@@ -99,8 +100,7 @@ export async function buildScreen(db: Db, now = new Date()) {
             open_tasks: p.open_tasks,
             overdue: overdueBy.get(p.slug) ?? 0,
             due_today: dueTodayBy.get(p.slug) ?? 0,
-          }))
-          .sort((a, b) => b.overdue - a.overdue || b.due_today - a.due_today || b.open_tasks - a.open_tasks || a.slug.localeCompare(b.slug)),
+          })),
       ),
     },
   };

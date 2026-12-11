@@ -10,6 +10,7 @@ import {
   listProjects,
   listTasks,
   reopenTask,
+  reorderProjects,
   updateTask,
 } from "@/tasks/service";
 import { ACTOR, closeDb, db, resetDb } from "../helpers";
@@ -149,6 +150,23 @@ describe("projects", () => {
     await completeTask(db(), b.id, ACTOR);
     expect(await listProjects(db())).toEqual([{ slug: "helm", name: "Helm", status: "active", open_tasks: 1 }]);
     await expect(addProject(db(), { slug: "helm", name: "Again" })).rejects.toBeInstanceOf(InvalidStateError);
+  });
+
+  it("keeps Jay's order: new projects go last, reorder moves the named ones first", async () => {
+    for (const slug of ["zeta", "alpha", "mid"]) await addProject(db(), { slug, name: slug });
+    const slugs = async () => (await listProjects(db())).map((p) => p.slug);
+    expect(await slugs()).toEqual(["zeta", "alpha", "mid"]);
+    expect(await reorderProjects(db(), { slugs: ["mid", "zeta"] })).toEqual(["mid", "zeta", "alpha"]);
+    expect(await slugs()).toEqual(["mid", "zeta", "alpha"]);
+    await addProject(db(), { slug: "new", name: "New" });
+    expect(await slugs()).toEqual(["mid", "zeta", "alpha", "new"]);
+  });
+
+  it("refuses an unknown or repeated slug and changes nothing", async () => {
+    for (const slug of ["a", "b"]) await addProject(db(), { slug, name: slug });
+    await expect(reorderProjects(db(), { slugs: ["b", "nope"] })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(reorderProjects(db(), { slugs: ["b", "b"] })).rejects.toThrow(/only once/);
+    expect((await listProjects(db())).map((p) => p.slug)).toEqual(["a", "b"]);
   });
 });
 

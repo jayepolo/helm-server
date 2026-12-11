@@ -59,3 +59,14 @@ export const addProjectInput = z.object({
   name: z.string().trim().min(1).max(200),
 });
 export type AddProjectInput = z.input<typeof addProjectInput>;
+
+// The whole order, first to last. Projects left out keep their relative
+// order after the ones named.
+export const reorderProjectsInput = z.object({
+  slugs: z
+    .array(slug)
+    .min(1)
+    .max(500)
+    .refine((s) => new Set(s).size === s.length, "each project may appear only once"),
+});
+export type ReorderProjectsInput = z.input<typeof reorderProjectsInput>;

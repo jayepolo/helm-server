@@ -52,6 +52,13 @@ describe("GET /api/v1/screen", () => {
     expect(JSON.stringify(body).length).toBeLessThan(50_000);
   });
 
+  it("lists projects in Jay's order, not by urgency", async () => {
+    for (const slug of ["calm", "busy"]) await addProject(db(), { slug, name: slug });
+    await addTask(db(), { title: "Late", due_on: "2026-01-01", project: "busy" }, ACTOR);
+    const s = await buildScreen(db());
+    expect(s.panels.projects.data?.map((p) => p.slug)).toEqual(["calm", "busy"]);
+  });
+
   it("keeps the last good data when a collector fails", async () => {
     await recordOk(db(), "systems", { checks: [{ app: "a" }] });
     await recordError(db(), "systems", new Error("boom"));
