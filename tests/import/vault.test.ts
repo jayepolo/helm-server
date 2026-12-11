@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { parseLine, projectFolderFor, scanVault, slugFor } from "@/import/vault";
+import { keepSince, parseLine, projectFolderFor, scanVault, slugFor } from "@/import/vault";
 import { addTask, getTask } from "@/tasks/service";
 import { ACTOR, closeDb, db, resetDb } from "../helpers";
 
@@ -71,6 +71,17 @@ describe("files and projects", () => {
     expect(h.tasks[1].sourceRef).toBe(`${h.tasks[0].sourceRef}-2`);
     // IMPORT-05: the vault is read, never written.
     expect(readFileSync(join(vault, "Projects", "Helm", "tasks.md"), "utf8")).toBe(helm);
+  });
+});
+
+describe("keepSince", () => {
+  it("keeps recent and undated tasks, counts the rest", () => {
+    const vault = mkdtempSync(join(tmpdir(), "vault-"));
+    mkdirSync(join(vault, "Me"));
+    writeFileSync(join(vault, "Me", "tasks.md"), "- [ ] old ➕ 2026-01-01\n- [ ] new ➕ 2026-10-01\n- [ ] undated\n");
+    const [me] = keepSince(scanVault(vault), "2026-09-12");
+    expect(me.tasks.map((t) => t.input.title)).toEqual(["new", "undated"]);
+    expect(me.olderThanSince).toBe(1);
   });
 });
 

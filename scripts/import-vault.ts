@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import type { Db } from "@/db/client";
 import * as schema from "@/db/schema";
-import { scanVault, type FileReport } from "@/import/vault";
+import { keepSince, scanVault, type FileReport } from "@/import/vault";
 import { addProject, addTask } from "@/tasks/service";
 
 // One-time import of the vault's open tasks into helm-server (IMPORT-01..05).
@@ -16,6 +16,8 @@ import { addProject, addTask } from "@/tasks/service";
 //                                                   dry run: also says what is new
 //   IMPORT_DATABASE_URL=... npx tsx scripts/import-vault.ts --apply
 //                                                   writes, through the task service
+//   --since YYYY-MM-DD   only tasks created (➕) on or after that day; tasks
+//                        with no ➕ date are still imported
 //
 // Reads the vault and never writes to it. Safe to run again: a task already
 // imported (same source_ref) is skipped.
@@ -28,12 +30,16 @@ const { values: args } = parseArgs({
   options: {
     vault: { type: "string", default: join(homedir(), "Documents", "Vault") },
     apply: { type: "boolean", default: false },
+    since: { type: "string" },
     verbose: { type: "boolean", short: "v", default: false },
   },
 });
 
 async function main() {
-  const reports = scanVault(args.vault!);
+  if (args.since && !/^\d{4}-\d{2}-\d{2}$/.test(args.since)) fail("--since takes YYYY-MM-DD");
+  const all = scanVault(args.vault!);
+  const reports = args.since ? keepSince(all, args.since) : all;
+  if (args.since) console.log(`only tasks created on or after ${args.since} (or with no ➕ date)`);
   const url = process.env.IMPORT_DATABASE_URL;
   if (args.apply && !url) fail("--apply needs IMPORT_DATABASE_URL");
 
@@ -81,6 +87,7 @@ function printReport(reports: FileReport[], existing?: Set<string>, projects?: S
       project: r.project ?? "(none)",
       open: r.tasks.length,
       ...(existing ? { new: r.tasks.length - already } : {}),
+      ...(args.since ? { "older (left)": r.olderThanSince ?? 0 } : {}),
       "in progress": r.tasks.filter((t) => t.inProgress).length,
       "done (left)": r.done,
       "other (left)": r.otherStatus,
@@ -93,6 +100,7 @@ function printReport(reports: FileReport[], existing?: Set<string>, projects?: S
   console.log(
     `Totals: ${reports.length} files, ${sum("open")} open tasks` +
       (existing ? ` (${sum("new")} new)` : "") +
+      (args.since ? `, ${sum("older (left)")} older left behind` : "") +
       `, ${sum("in progress")} in progress, ${sum("done (left)")} done and ${sum("other (left)")} other left behind, ${sum("unreadable")} unreadable.`,
   );
 

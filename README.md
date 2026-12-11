@@ -68,6 +68,8 @@ nothing (each line's `source_ref` is its file plus a hash of its title).
 npm run import:vault                                  # parse only
 IMPORT_DATABASE_URL=... npm run import:vault          # dry run against a DB
 IMPORT_DATABASE_URL=... npm run import:vault -- --apply
+# add --since YYYY-MM-DD to take only tasks created (➕) since then;
+# tasks with no ➕ date are still taken
 ```
 
 `Projects/<Name>/` sets the project (created if missing); `[/]` tasks get the

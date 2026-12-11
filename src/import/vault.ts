@@ -30,6 +30,7 @@ export type FileReport = {
   unreadable: Unreadable[];
   done: number; // "- [x]", left behind
   otherStatus: number; // "- [-]" and other custom statuses, left behind
+  olderThanSince?: number; // open, but created before --since, left behind
 };
 
 const PRIORITY: Record<string, AddTaskInput["priority"]> = {
@@ -191,4 +192,13 @@ export function readTaskFile(vault: string, absFile: string): FileReport {
 
 export function scanVault(vault: string): FileReport[] {
   return findTaskFiles(vault).map((f) => readTaskFile(vault, f));
+}
+
+// Keeps tasks created (➕) on or after `since`. A task with no ➕ date can't
+// be aged, so it is kept. Dropped ones are counted in olderThanSince.
+export function keepSince(reports: FileReport[], since: string): FileReport[] {
+  return reports.map((r) => {
+    const tasks = r.tasks.filter((t) => !t.createdInVault || t.createdInVault >= since);
+    return { ...r, tasks, olderThanSince: r.tasks.length - tasks.length };
+  });
 }
