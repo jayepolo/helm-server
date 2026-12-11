@@ -1,0 +1,9 @@
+node_modules
+.next
+.git
+.env*
+.planning
+.github
+tests
+*.md
+coverage

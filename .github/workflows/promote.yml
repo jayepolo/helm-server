@@ -1,0 +1,181 @@
+name: Promote to Production
+
+# The production gate, copied from Seconded: a person dispatches this
+# workflow after checking staging. It re-tags the exact staging-verified image as :stable (no rebuild —
+# prod runs byte-for-byte what staging tested; possible because helm-server, like Seconded, bakes
+# nothing environment-specific at build time either), asks Dokploy's API to redeploy
+# production, and then proves production is serving the promoted build.
+# The standard deploy model: tanzu2 docs/cicd-operating-procedure.md §9.
+#
+# GitHub's required-reviewer gate is Enterprise-only on private repos, so
+# manual dispatch is the gate, as in Seconded and LLCHub.
+#
+# Promote from the Actions tab, or:
+#   gh workflow run promote.yml                    # promotes current main HEAD
+#   gh workflow run promote.yml -f sha=<full-sha>  # promotes a specific commit
+#
+# Rollback is the same operation with an older commit:
+#   gh workflow run promote.yml -f sha=<previous-good-full-sha>
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Full commit SHA to promote (must have a CI-built image). Defaults to the ref you dispatch from."
+        required: false
+        type: string
+
+env:
+  IMG: ghcr.io/jayepolo/helm-server
+  DOKPLOY_URL: https://tanzu.pololabs.io
+  # Repository variables, set once production exists on Tanzu.
+  PROD_COMPOSE_ID: ${{ vars.PROD_COMPOSE_ID }}
+  PROD_HEALTH_URL: ${{ vars.PROD_HEALTH_URL }}
+
+jobs:
+  promote:
+    # Self-hosted like ci.yml: a GitHub-hosted runner here once failed at job
+    # start on a billing limit while every other check stayed green.
+    runs-on: [self-hosted, tanzu2]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # For .github/scripts/dokploy_status.py
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Images are tagged with the full commit sha, which never moves. Refuse
+      # anything else: promoting a moving tag (latest, stable) would put an
+      # unknown build into production and make "what is running" unanswerable.
+      - name: Refuse until production exists
+        run: |
+          if [ -z "$PROD_COMPOSE_ID" ] || [ -z "$PROD_HEALTH_URL" ]; then
+            echo "::error::Set the PROD_COMPOSE_ID and PROD_HEALTH_URL repository variables first."
+            exit 1
+          fi
+
+      - name: Resolve and verify the source image
+        run: |
+          SHA="${{ inputs.sha || github.sha }}"
+          if ! echo "$SHA" | grep -qE '^[0-9a-f]{40}$'; then
+            echo "::error::'$SHA' is not a full commit sha. Promote an immutable image."
+            exit 1
+          fi
+          echo "SRC=$IMG:$SHA" >> "$GITHUB_ENV"
+          echo "promoting: $IMG:$SHA"
+          # Fail here rather than leaving a dangling :stable behind.
+          docker buildx imagetools inspect "$IMG:$SHA" > /dev/null
+
+      # The version is baked into the image at build time (Dockerfile ARG/ENV),
+      # so it identifies this exact image, and /api/health reports it -- which is
+      # how the wait below knows production moved.
+      - name: Read the version baked into the image
+        id: ver
+        run: |
+          docker pull -q "$SRC" > /dev/null
+          N=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$SRC" \
+                | sed -n 's/^NEXT_PUBLIC_BUILD_NUMBER=//p')
+          if [ -n "$N" ]; then
+            echo "promoting version 1.0.$N"
+            echo "version=1.0.$N" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::$SRC carries no build number"
+          fi
+
+      - name: Record what is being replaced
+        run: |
+          echo "PREV=$(docker buildx imagetools inspect "$IMG:stable" 2>/dev/null \
+            | awk '/^Digest:/{print $2}')" >> "$GITHUB_ENV"
+
+      - name: Re-tag as stable
+        run: docker buildx imagetools create --tag "$IMG:stable" "$SRC"
+
+      # The Dokploy API, not the deploy webhook (tanzu2
+      # docs/cicd-operating-procedure.md §9).
+      #
+      # Ordering hazard and cannot be designed away: Dokploy pulls
+      # :stable, so the tag MUST move before the deploy is requested. If this
+      # step fails, it says so and names the way back.
+      #
+      # freshVolumes is deliberately absent and must stay absent: on this
+      # service that volume is the production database.
+      - name: Deploy to production
+        env:
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+        run: |
+          code=$(curl -sS -o /tmp/deploy.json -w '%{http_code}' --max-time 60 \
+            -X POST "$DOKPLOY_URL/api/compose.redeploy" \
+            -H "x-api-key: $DOKPLOY_API_KEY" \
+            -H 'Content-Type: application/json' \
+            -d "{\"composeId\":\"$PROD_COMPOSE_ID\"}")
+          echo "deploy request: HTTP $code"
+          if [ "$code" != "200" ]; then
+            cat /tmp/deploy.json || true
+            echo "::error::Dokploy refused the deploy (HTTP $code). ':stable' HAS ALREADY \
+          MOVED and production is NOT running it. Re-run this workflow, or put the tag \
+          back with: gh workflow run promote.yml -f sha=<previous-good-full-sha>"
+            exit 1
+          fi
+
+      # One loop, two signals, because neither alone is sufficient:
+      #   - composeStatus is ALREADY "done" before the deploy starts, so "done"
+      #     would pass on the previous deployment. It is used only to fail fast
+      #     on "error".
+      #   - the version /api/health serves is the proof that the promoted build
+      #     is answering requests. A boot that refuses to start (a failed
+      #     pre-migrate backup or migration) never serves it, so this goes red.
+      - name: Wait for production to serve the promoted build
+        env:
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+        run: |
+          WANT="${{ steps.ver.outputs.version }}"
+          echo "waiting for production to serve ${WANT:-the promoted build}"
+          SEEN_RUNNING=""
+          for i in $(seq 1 60); do
+            STATUS=$(python3 .github/scripts/dokploy_status.py "$PROD_COMPOSE_ID" || echo "?")
+            if [ "$STATUS" = "error" ]; then
+              echo "::error::Dokploy reports the production deployment FAILED. ':stable' \
+          points at the promoted image and production is not serving it."
+              exit 1
+            fi
+            [ "$STATUS" = "running" ] && SEEN_RUNNING=1
+            BODY=$(curl -fsS --max-time 5 "$PROD_HEALTH_URL" 2>/dev/null) || BODY=""
+            GOT=$(echo "$BODY" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')
+            if [ -n "$WANT" ] && [ "$GOT" = "$WANT" ]; then
+              echo "production is serving $WANT (after $((i * 5))s)"
+              exit 0
+            fi
+            if [ -z "$WANT" ] && [ -n "$SEEN_RUNNING" ] && [ "$STATUS" = "done" ] \
+                && echo "$BODY" | grep -q '"status":"ok"'; then
+              echo "::warning::deployed and healthy; this image cannot report its version"
+              exit 0
+            fi
+            echo "  [$i] composeStatus=${STATUS:-?} serving=${GOT:-no version field}"
+            sleep 5
+          done
+          echo "::error::production never served ${WANT:-the promoted build}. ':stable' \
+          points at it, but the container is not serving it. Check the app container's boot log in Dokploy."
+          exit 1
+
+      - name: Report
+        run: |
+          NEW=$(docker buildx imagetools inspect "$IMG:stable" | awk '/^Digest:/{print $2}')
+          {
+            echo "### Promoted \`${SRC#*:}\` → \`stable\`"
+            echo ""
+            echo "| | digest |"
+            echo "|---|---|"
+            echo "| previous | \`${PREV:-none}\` |"
+            echo "| now      | \`$NEW\` |"
+            echo ""
+            echo "**Production is running \`${{ steps.ver.outputs.version || 'the promoted build' }}\`**,"
+            echo "deployed by this run and confirmed via \`/api/health\`."
+            echo ""
+            echo "Rollback: \`gh workflow run promote.yml -f sha=<previous-good-full-sha>\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "stable -> $NEW (was ${PREV:-none})"
