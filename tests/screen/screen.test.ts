@@ -1,0 +1,110 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { GET as screenGET } from "@/app/api/v1/screen/route";
+import { POST as mcpPOST } from "@/app/mcp/route";
+import { summarize } from "@/collectors/forecast";
+import { senderName } from "@/collectors/mail";
+import { recordError, recordOk } from "@/collectors/state";
+import { toReading } from "@/collectors/weather";
+import { buildScreen, pickTasks, todayIn } from "@/screen/build";
+import { addProject, addTask } from "@/tasks/service";
+import { ACTOR, closeDb, db, resetDb, TOKEN } from "../helpers";
+
+const READ = "r".repeat(40);
+
+beforeEach(resetDb);
+afterAll(closeDb);
+
+const get = (token?: string) =>
+  screenGET(new Request("http://localhost/api/v1/screen", { headers: token ? { authorization: `Bearer ${token}` } : {} }));
+
+describe("GET /api/v1/screen", () => {
+  it("needs a token, and takes a read-only one", async () => {
+    expect((await get()).status).toBe(401);
+    expect((await get("x".repeat(40))).status).toBe(401);
+    expect((await get(READ)).status).toBe(200);
+    expect((await get(TOKEN)).status).toBe(200);
+  });
+
+  it("refuses the read-only token on /mcp", async () => {
+    const res = await mcpPOST(
+      new Request("http://localhost/mcp", {
+        method: "POST",
+        headers: { authorization: `Bearer ${READ}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+      }),
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it("returns every panel, marks missing collectors stale, and stays small", async () => {
+    await addProject(db(), { slug: "helm", name: "Helm" });
+    await addTask(db(), { title: "Late", due_on: "2026-01-01", project: "helm" }, ACTOR);
+    await recordOk(db(), "weather", { stations: [] });
+    await recordError(db(), "mail", "not configured");
+    const res = await get(READ);
+    const body = await res.json();
+    expect(Object.keys(body.panels).sort()).toEqual(["forecast", "mail", "projects", "systems", "tasks", "weather"]);
+    expect(body.panels.weather).toMatchObject({ stale: false, error: null });
+    expect(body.panels.mail).toMatchObject({ stale: true, error: "not configured", data: null });
+    expect(body.panels.systems).toMatchObject({ stale: true, data: null });
+    expect(body.panels.tasks.data.counts).toMatchObject({ open: 1, overdue: 1 });
+    expect(body.panels.projects.data[0]).toMatchObject({ slug: "helm", open_tasks: 1, overdue: 1 });
+    expect(JSON.stringify(body).length).toBeLessThan(50_000);
+  });
+
+  it("keeps the last good data when a collector fails", async () => {
+    await recordOk(db(), "systems", { checks: [{ app: "a" }] });
+    await recordError(db(), "systems", new Error("boom"));
+    const s = await buildScreen(db());
+    expect(s.panels.systems).toMatchObject({ data: { checks: [{ app: "a" }] }, error: "boom", stale: false });
+  });
+});
+
+describe("pickTasks", () => {
+  const t = (title: string, due_on: string | null, priority: string | null = null) =>
+    ({ id: title, title, due_on, priority, project: null, tags: [] }) as never;
+
+  it("orders overdue, today, then high priority, and leaves the rest out", () => {
+    const r = pickTasks([t("later", "2026-12-30"), t("hi", null, "high"), t("today", "2026-12-11"), t("late", "2026-12-01"), t("plain", null)], "2026-12-11");
+    expect(r.tasks.map((x) => [x.title, x.bucket])).toEqual([
+      ["late", "overdue"],
+      ["today", "today"],
+      ["hi", "priority"],
+    ]);
+    expect(r.counts).toEqual({ open: 5, overdue: 1, today: 1, priority: 1 });
+  });
+
+  it("uses Jay's calendar day, not UTC", () => {
+    expect(todayIn("America/New_York", new Date("2026-12-12T03:00:00Z"))).toBe("2026-12-11");
+  });
+});
+
+describe("collectors' parsing", () => {
+  it("keeps only the weather fields it needs, never the passkey", () => {
+    const r = toReading("warwick", { dateutc: 0, tempf: 40, hl: { tempf: { h: 45, l: 30 } }, PASSKEY: "secret", ip: "1.2.3.4" } as never);
+    expect(r).toMatchObject({ place: "warwick", temp_f: 40, high_f: 45, low_f: 30, read_at: "1970-01-01T00:00:00.000Z" });
+    expect(JSON.stringify(r)).not.toMatch(/secret|1\.2\.3\.4/);
+  });
+
+  it("summarizes the NWS periods into high, low and rain chance", () => {
+    const p = (name: string, isDaytime: boolean, temperature: number, rain: number | null) => ({
+      name,
+      startTime: "",
+      isDaytime,
+      temperature,
+      probabilityOfPrecipitation: { value: rain },
+      shortForecast: name,
+    });
+    expect(summarize("x", [p("Today", true, 44, 20), p("Tonight", false, 30, 60), p("Sat", true, 50, 0)])).toMatchObject({
+      high_f: 44,
+      low_f: 30,
+      rain_chance: 60,
+      summary: "Today",
+    });
+  });
+
+  it("shows a sender's name rather than the address", () => {
+    expect(senderName('"Dana Smith" <dana@example.com>')).toBe("Dana Smith");
+    expect(senderName("bob@example.com")).toBe("bob@example.com");
+  });
+});
