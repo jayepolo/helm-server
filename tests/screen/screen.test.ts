@@ -71,12 +71,14 @@ describe("pickTasks", () => {
   const t = (title: string, due_on: string | null, priority: string | null = null) =>
     ({ id: title, title, due_on, priority, project: null, tags: [] }) as never;
 
-  it("orders overdue, today, then high priority, and leaves the rest out", () => {
+  it("orders overdue, today, high priority, then every other open task by due date", () => {
     const r = pickTasks([t("later", "2026-12-30"), t("hi", null, "high"), t("today", "2026-12-11"), t("late", "2026-12-01"), t("plain", null)], "2026-12-11");
     expect(r.tasks.map((x) => [x.title, x.bucket])).toEqual([
       ["late", "overdue"],
       ["today", "today"],
       ["hi", "priority"],
+      ["later", null],
+      ["plain", null],
     ]);
     expect(r.counts).toEqual({ open: 5, overdue: 1, today: 1, priority: 1 });
   });

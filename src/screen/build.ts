@@ -23,23 +23,27 @@ export function todayIn(tz: string, now = new Date()): string {
 }
 
 type ScreenTask = Pick<TaskView, "id" | "version" | "title" | "priority" | "due_on" | "project" | "tags"> & {
-  bucket: "overdue" | "today" | "priority";
+  // null: open, but not overdue, due today or high priority.
+  bucket: "overdue" | "today" | "priority" | null;
 };
 
 const HIGH = new Set(["highest", "high"]);
 const RANK: Record<string, number> = { highest: 0, high: 1, medium: 2, low: 4, lowest: 5 };
 
-// TASK-01: overdue, due today, or high priority, overdue first.
-export function pickTasks(open: TaskView[], today: string, limit = 30) {
+// TASK-01: every open task (Jay lists them all under their projects),
+// overdue first, then due today, then high priority, then the rest by due
+// date. bucket marks the ones that need attention; counts cover only those.
+export function pickTasks(open: TaskView[], today: string, limit = 200) {
   const out: ScreenTask[] = [];
   for (const t of open) {
     const bucket = t.due_on && t.due_on < today ? "overdue" : t.due_on === today ? "today" : t.priority && HIGH.has(t.priority) ? "priority" : null;
-    if (bucket) out.push({ id: t.id, version: t.version, title: t.title, priority: t.priority, due_on: t.due_on, project: t.project, tags: t.tags, bucket });
+    out.push({ id: t.id, version: t.version, title: t.title, priority: t.priority, due_on: t.due_on, project: t.project, tags: t.tags, bucket });
   }
   const order = { overdue: 0, today: 1, priority: 2 };
+  const rank = (b: ScreenTask["bucket"]) => (b ? order[b] : 3);
   out.sort(
     (a, b) =>
-      order[a.bucket] - order[b.bucket] ||
+      rank(a.bucket) - rank(b.bucket) ||
       (a.due_on ?? "9999").localeCompare(b.due_on ?? "9999") ||
       (RANK[a.priority ?? ""] ?? 3) - (RANK[b.priority ?? ""] ?? 3) ||
       a.title.localeCompare(b.title),
