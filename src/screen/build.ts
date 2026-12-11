@@ -22,7 +22,7 @@ export function todayIn(tz: string, now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
-type ScreenTask = Pick<TaskView, "id" | "title" | "priority" | "due_on" | "project" | "tags"> & {
+type ScreenTask = Pick<TaskView, "id" | "version" | "title" | "priority" | "due_on" | "project" | "tags"> & {
   bucket: "overdue" | "today" | "priority";
 };
 
@@ -34,7 +34,7 @@ export function pickTasks(open: TaskView[], today: string, limit = 30) {
   const out: ScreenTask[] = [];
   for (const t of open) {
     const bucket = t.due_on && t.due_on < today ? "overdue" : t.due_on === today ? "today" : t.priority && HIGH.has(t.priority) ? "priority" : null;
-    if (bucket) out.push({ id: t.id, title: t.title, priority: t.priority, due_on: t.due_on, project: t.project, tags: t.tags, bucket });
+    if (bucket) out.push({ id: t.id, version: t.version, title: t.title, priority: t.priority, due_on: t.due_on, project: t.project, tags: t.tags, bucket });
   }
   const order = { overdue: 0, today: 1, priority: 2 };
   out.sort(
