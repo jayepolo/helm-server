@@ -14,7 +14,7 @@ export async function resetDb() {
   await admin.connect();
   try {
     await admin.query("SET session_replication_role = replica");
-    await admin.query("TRUNCATE task_events, tasks, projects RESTART IDENTITY CASCADE");
+    await admin.query("TRUNCATE task_events, tasks, projects, collector_state RESTART IDENTITY CASCADE");
   } finally {
     await admin.end();
   }

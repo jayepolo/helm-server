@@ -11,6 +11,16 @@ from here. See `.planning/PROJECT.md` for what this is and the docs it follows.
 | `GET /api/health` | none | `{"status":"ok","version":"1.0.N"}`; N is the CI run number |
 | `POST /mcp` | Bearer token | MCP over streamable HTTP (stateless, JSON responses) |
 
+## Screen API
+
+`GET /api/v1/screen` returns everything the dashboard shows in one response:
+weather (Ambient Weather public feed), forecast (NWS), systems (each Tanzu
+app's health over dokploy-network), mail (Gmail, unread only), tasks and
+projects, each with `ok_at`, `error` and `stale`. It takes a read-only token
+from `HELM_READ_TOKENS` (or any full token). Collectors run inside the server
+on timers (`src/collectors/runner.ts`); `HELM_COLLECTORS=off` stops them, and
+`npx tsx scripts/collect-once.ts weather` runs one by hand without the DB.
+
 ## MCP tools
 
 `list_tasks`, `get_task`, `add_task`, `update_task`, `complete_task`,

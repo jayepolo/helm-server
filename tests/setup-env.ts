@@ -13,3 +13,5 @@ if (!(process.env.DATABASE_URL ?? "").includes("helm_test")) {
 }
 
 process.env.HELM_API_TOKENS ??= `test:${"t".repeat(40)}`;
+process.env.HELM_READ_TOKENS ??= `dashboard:${"r".repeat(40)}`;
+process.env.HELM_COLLECTORS = "off";

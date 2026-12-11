@@ -9,29 +9,30 @@ function digest(value: string): Buffer {
   return createHash("sha256").update(value, "utf8").digest();
 }
 
-let parsedFrom: string | undefined;
-let entries: TokenEntry[] = [];
+const cache = new Map<string, { raw: string; entries: TokenEntry[] }>();
 
-function tokens(): TokenEntry[] {
-  const raw = env().HELM_API_TOKENS;
-  if (raw !== parsedFrom) {
-    entries = raw
+type TokenVar = "HELM_API_TOKENS" | "HELM_READ_TOKENS";
+
+function tokens(varName: TokenVar): TokenEntry[] {
+  const raw = env()[varName] ?? "";
+  const hit = cache.get(varName);
+  if (hit?.raw === raw) return hit.entries;
+  const entries = raw
       .split(",")
       .map((pair) => pair.trim())
       .filter(Boolean)
       .map((pair) => {
         const at = pair.indexOf(":");
-        if (at <= 0) throw new Error("HELM_API_TOKENS entries must be name:token");
+        if (at <= 0) throw new Error(`${varName} entries must be name:token`);
         const name = pair.slice(0, at).trim();
         const token = pair.slice(at + 1).trim();
         if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) {
-          throw new Error(`HELM_API_TOKENS: token name "${name}" must be lowercase letters, digits and dashes`);
+          throw new Error(`${varName}: token name "${name}" must be lowercase letters, digits and dashes`);
         }
-        if (token.length < 32) throw new Error(`HELM_API_TOKENS: the token for "${name}" is shorter than 32 characters`);
+        if (token.length < 32) throw new Error(`${varName}: the token for "${name}" is shorter than 32 characters`);
         return { name, digest: digest(token) };
       });
-    parsedFrom = raw;
-  }
+  cache.set(varName, { raw, entries });
   return entries;
 }
 
@@ -39,13 +40,17 @@ function tokens(): TokenEntry[] {
 // Comparison is on SHA-256 digests with timingSafeEqual, so neither the
 // token's length nor its prefix leaks through timing. Every entry is checked,
 // so the time taken does not depend on which token matched.
-export function authenticate(req: Request): Caller | null {
+//
+// scope "write" (the default) accepts HELM_API_TOKENS only. scope "read" also
+// accepts the read-only HELM_READ_TOKENS, for GET endpoints like the screen.
+export function authenticate(req: Request, scope: "write" | "read" = "write"): Caller | null {
   const header = req.headers.get("authorization") ?? "";
   const match = /^Bearer\s+(\S+)$/i.exec(header);
   if (!match) return null;
   const presented = digest(match[1]);
+  const pool = scope === "read" ? [...tokens("HELM_API_TOKENS"), ...tokens("HELM_READ_TOKENS")] : tokens("HELM_API_TOKENS");
   let found: Caller | null = null;
-  for (const entry of tokens()) {
+  for (const entry of pool) {
     if (timingSafeEqual(entry.digest, presented)) found = { name: entry.name };
   }
   return found;
