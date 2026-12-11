@@ -1,7 +1,7 @@
 import { env } from "@/lib/env";
 import { getJson } from "./http";
 
-// MAIL-01: unread count and up to 5 unread inbox threads: sender, subject,
+// MAIL-01: unread count and up to 10 unread inbox threads: sender, subject,
 // date and thread id only, never the body. Uses taxbot's Google OAuth client
 // and Jay's gmail.readonly refresh token, both from Infisical.
 
@@ -51,7 +51,7 @@ export async function collectMail() {
   const auth = { authorization: `Bearer ${token}` };
   const base = "https://gmail.googleapis.com/gmail/v1/users/me";
   const inbox = await getJson<{ threadsUnread?: number; messagesUnread?: number }>(`${base}/labels/INBOX`, { headers: auth });
-  const list = await getJson<{ threads?: { id: string }[] }>(`${base}/threads?q=${encodeURIComponent("in:inbox is:unread")}&maxResults=5`, {
+  const list = await getJson<{ threads?: { id: string }[] }>(`${base}/threads?q=${encodeURIComponent("in:inbox is:unread")}&maxResults=10`, {
     headers: auth,
   });
   const threads = await Promise.all(
