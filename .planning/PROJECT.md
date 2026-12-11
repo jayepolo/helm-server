@@ -42,3 +42,5 @@ lose a task or its history.
 | 2026-12-10 | Google access reuses taxbot's Google Cloud project | Jay |
 | 2026-12-11 | First PR: tasks + MCP tools behind static bearer tokens; OAuth next | Claude, from the PRD |
 | 2026-12-11 | add_project tool added so tasks can be filed before the project feed exists | Claude |
+| 2026-12-11 | Claude Code is the only client for now; OAuth for claude.ai/Duet (AUTH-01..08) deferred until Jay asks | Jay |
+| 2026-12-11 | Vault import takes tasks created since 2026-09-12 plus undated ones; older open tasks stay in the vault | Jay |
