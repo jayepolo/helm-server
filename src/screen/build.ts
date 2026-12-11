@@ -93,6 +93,7 @@ export async function buildScreen(db: Db, now = new Date()) {
       forecast: panel("forecast"),
       systems: panel("systems"),
       mail: panel("mail"),
+      markets: panel("markets"),
       tasks: live(pickTasks(open, today)),
       // In Jay's own order (projects.position), as listProjects returns it.
       projects: live(

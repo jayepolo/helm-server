@@ -5,6 +5,7 @@ import { summarize } from "@/collectors/forecast";
 import { senderName } from "@/collectors/mail";
 import { recordError, recordOk } from "@/collectors/state";
 import { toReading } from "@/collectors/weather";
+import { summarize as summarizeMarket } from "@/collectors/markets";
 import { buildScreen, pickTasks, todayIn } from "@/screen/build";
 import { addProject, addTask } from "@/tasks/service";
 import { ACTOR, closeDb, db, resetDb, TOKEN } from "../helpers";
@@ -43,7 +44,7 @@ describe("GET /api/v1/screen", () => {
     await recordError(db(), "mail", "not configured");
     const res = await get(READ);
     const body = await res.json();
-    expect(Object.keys(body.panels).sort()).toEqual(["forecast", "mail", "projects", "systems", "tasks", "weather"]);
+    expect(Object.keys(body.panels).sort()).toEqual(["forecast", "mail", "markets", "projects", "systems", "tasks", "weather"]);
     expect(body.panels.weather).toMatchObject({ stale: false, error: null });
     expect(body.panels.mail).toMatchObject({ stale: true, error: "not configured", data: null });
     expect(body.panels.systems).toMatchObject({ stale: true, data: null });
@@ -89,6 +90,29 @@ describe("pickTasks", () => {
 });
 
 describe("collectors' parsing", () => {
+  it("works out the S&P 500's change from the previous close, with the daily closes", () => {
+    const day = (d: string) => Date.parse(`${d}T14:30:00Z`) / 1000;
+    const m = summarizeMarket({
+      chart: {
+        result: [
+          {
+            meta: { symbol: "^GSPC", shortName: "S&P 500", regularMarketPrice: 7119.05, regularMarketTime: day("2026-12-11") },
+            timestamp: [day("2026-12-09"), day("2026-12-10"), day("2026-12-11")],
+            indicators: { quote: [{ close: [7258.07, null, 7046.57] }] },
+          },
+        ],
+        error: null,
+      },
+    });
+    expect(m).toMatchObject({ price: 7119.05, prev_close: 7258.07, change: -139.02, change_pct: -1.92 });
+    expect(m.closes).toEqual([
+      { day: "2026-12-09", close: 7258.07 },
+      { day: "2026-12-11", close: 7046.57 },
+    ]);
+    expect(() => summarizeMarket({ chart: { result: null, error: "x" } })).toThrow(/no chart/);
+  });
+
+
   it("keeps only the weather fields it needs, never the passkey", () => {
     const r = toReading("warwick", { dateutc: 0, tempf: 40, hl: { tempf: { h: 45, l: 30 } }, PASSKEY: "secret", ip: "1.2.3.4" } as never);
     expect(r).toMatchObject({ place: "warwick", temp_f: 40, high_f: 45, low_f: 30, read_at: "1970-01-01T00:00:00.000Z" });
