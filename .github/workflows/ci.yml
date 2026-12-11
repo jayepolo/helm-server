@@ -1,0 +1,159 @@
+name: CI
+# Adapted from Seconded's pipeline (tanzu2 docs/cicd-operating-procedure.md):
+# PRs run lint, typecheck, migrations and Vitest; a push to main also builds
+# and pushes the image and redeploys staging through the Dokploy API.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - ".planning/**"
+  pull_request:
+    paths-ignore:
+      - ".planning/**"
+  workflow_dispatch:
+
+# One self-hosted 2-vCPU runner does every job, so a superseded run would only
+# queue in front of the real one. Keyed per ref: a PR run never cancels main.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # After build-push on main, so staging is up sooner (staging does not
+    # wait on tests; production is promoted by hand from a green commit).
+    # On PRs build-push is skipped and this still runs.
+    needs: build-push
+    if: ${{ !cancelled() }}
+    runs-on: [self-hosted, tanzu2]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: helm_test
+        # 5433, not 5432: Seconded's CI binds 5432 on the same box, and two
+        # runners there could otherwise collide.
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_ADMIN_URL: postgresql://postgres:ci@localhost:5433/helm_test
+      DATABASE_URL: postgresql://helm_app:ci-app@localhost:5433/helm_test
+      MIGRATE_DATABASE_URL: postgresql://helm_migrator:ci-migrator@localhost:5433/helm_test
+      HELM_APP_PASSWORD: ci-app
+      HELM_MIGRATOR_PASSWORD: ci-migrator
+      # A throwaway token for the suite; never a real one.
+      HELM_API_TOKENS: test:tttttttttttttttttttttttttttttttttttttttt
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      # The lockfile is written by npm 11; Node 22 bundles npm 10.
+      - run: npm install -g npm@11
+      - run: npm ci
+      - run: npm run db:bootstrap
+      - run: npm run db:migrate
+      # The migration test: generating from the schema must produce nothing,
+      # so a schema change without its migration fails here.
+      - name: Schema and migrations agree
+        run: |
+          npx drizzle-kit generate --name ci_drift_check
+          if [ -n "$(git status --porcelain src/db/migrations)" ]; then
+            git status --porcelain src/db/migrations
+            echo "::error::src/db/schema changed without a migration. Run npm run db:generate and commit it."
+            exit 1
+          fi
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test
+
+  build-push:
+    # Main only. Staging may carry a commit whose tests fail; production stays
+    # behind the manual promote.yml gate.
+    if: github.ref == 'refs/heads/main'
+    env:
+      IMG: ghcr.io/jayepolo/helm-server
+      DOKPLOY_URL: https://tanzu.pololabs.io
+      # Repository variables, set once staging exists on Tanzu. Until then
+      # this job builds and pushes the image and skips the deploy.
+      STAGING_COMPOSE_ID: ${{ vars.STAGING_COMPOSE_ID }}
+      STAGING_HEALTH_URL: ${{ vars.STAGING_HEALTH_URL }}
+    runs-on: [self-hosted, tanzu2]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          # The run number is the patch in 1.0.N, which /api/health reports.
+          build-args: |
+            BUILD_NUMBER=${{ github.run_number }}
+          tags: |
+            ${{ env.IMG }}:${{ github.sha }}
+            ${{ env.IMG }}:latest
+          # Layer cache in GHCR: tanzu2's local build cache is pruned between runs.
+          cache-from: type=registry,ref=${{ env.IMG }}:buildcache
+          cache-to: type=registry,ref=${{ env.IMG }}:buildcache,mode=max
+
+      - name: Skip the deploy until staging exists
+        if: env.STAGING_COMPOSE_ID == ''
+        run: echo "::notice::STAGING_COMPOSE_ID is not set, so this run pushed the image and deployed nothing."
+
+      # The Dokploy API, not the deploy webhook (cicd-operating-procedure §9).
+      # freshVolumes is deliberately absent: on this service that volume is
+      # the database.
+      - name: Deploy to staging
+        if: env.STAGING_COMPOSE_ID != ''
+        env:
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+        run: |
+          code=$(curl -sS -o /tmp/deploy.json -w '%{http_code}' --max-time 60 \
+            -X POST "$DOKPLOY_URL/api/compose.redeploy" \
+            -H "x-api-key: $DOKPLOY_API_KEY" \
+            -H 'Content-Type: application/json' \
+            -d "{\"composeId\":\"$STAGING_COMPOSE_ID\"}")
+          echo "deploy request: HTTP $code"
+          if [ "$code" != "200" ]; then
+            cat /tmp/deploy.json || true
+            echo "::error::Dokploy refused the staging deploy (HTTP $code)"
+            exit 1
+          fi
+
+      # Dokploy's "done" can belong to the previous deployment, so it is used
+      # only to fail fast on "error". The version /api/health serves is the
+      # proof that this build is answering; a boot that fails its backup or
+      # migration never serves it.
+      - name: Wait for staging to serve this build
+        if: env.STAGING_COMPOSE_ID != ''
+        env:
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+        run: |
+          WANT="1.0.${{ github.run_number }}"
+          echo "waiting for staging to serve $WANT"
+          for i in $(seq 1 60); do
+            STATUS=$(python3 .github/scripts/dokploy_status.py "$STAGING_COMPOSE_ID" || echo "?")
+            if [ "$STATUS" = "error" ]; then
+              echo "::error::Dokploy reports the staging deployment FAILED"
+              exit 1
+            fi
+            GOT=$(curl -fsS --max-time 5 "$STAGING_HEALTH_URL" 2>/dev/null \
+              | sed -n 's/.*"version":"\([^"]*\)".*/\1/p') || true
+            if [ "$GOT" = "$WANT" ]; then
+              echo "staging is serving $WANT (after $((i * 5))s)"
+              exit 0
+            fi
+            echo "  [$i] composeStatus=${STATUS:-?} serving=${GOT:-no version field}"
+            sleep 5
+          done
+          echo "::error::staging never served $WANT. The image was pushed and the deploy was accepted, but the container is not serving it."
+          exit 1

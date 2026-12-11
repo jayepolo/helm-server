@@ -1,0 +1,17 @@
+/node_modules
+/coverage
+/.next/
+/out/
+/build
+.DS_Store
+*.pem
+npm-debug.log*
+*.tsbuildinfo
+next-env.d.ts
+
+# env files: only the templates are committed
+.env*
+!.env.example
+!.env.test.example
+
+.claude/worktrees/
