@@ -7,7 +7,7 @@ import { recordError, recordOk } from "@/collectors/state";
 import { toReading } from "@/collectors/weather";
 import { judgeTraefik, judgeVps, memAvailable } from "@/collectors/host";
 import { hourlyUrl, toTrend } from "@/collectors/hourly";
-import { pickRuns } from "@/collectors/pipelines";
+import { appName, parseExpiry, pickRuns } from "@/collectors/pipelines";
 import { summarize as summarizeMarket } from "@/collectors/markets";
 import { buildScreen, pickTasks, todayIn } from "@/screen/build";
 import { addProject, addTask } from "@/tasks/service";
@@ -140,6 +140,25 @@ describe("collectors' parsing", () => {
     expect(r.build).toEqual({ state: "running", at: "4", url: "u-4" });
     expect(r.promote).toEqual({ state: "failure", at: "3", url: "u-3" });
     expect(pickRuns([]).promote).toBeNull();
+  });
+
+  it("reads deploy and production workflows as build and promotion", () => {
+    const run = (path: string, at: string) => ({ path, status: "completed", conclusion: "success", created_at: at, updated_at: at, html_url: at });
+    const r = pickRuns([run(".github/workflows/production.yml", "2"), run(".github/workflows/deploy.yml", "1")]);
+    expect(r.build?.at).toBe("1");
+    expect(r.promote?.at).toBe("2");
+  });
+
+  it("names apps after their repo, with the screen's aliases", () => {
+    expect(appName("CooksCompanion")).toBe("umami");
+    expect(appName("LLChub")).toBe("llchub");
+    expect(appName("helm-server")).toBe("helm-server");
+  });
+
+  it("reads GitHub's token expiry header", () => {
+    expect(parseExpiry("2027-12-11 05:00:00 UTC")).toBe("2027-12-11T05:00:00.000Z");
+    expect(parseExpiry(null)).toBeNull();
+    expect(parseExpiry("soon")).toBeNull();
   });
 
   it("turns Open-Meteo's hourly arrays into one row per hour", () => {
