@@ -19,6 +19,9 @@ const schema = z.object({
   GMAIL_CLIENT_ID: z.string().optional(),
   GMAIL_CLIENT_SECRET: z.string().optional(),
   GMAIL_REFRESH_TOKEN: z.string().optional(),
+  // GitHub, read-only (fine-grained: Actions read, Administration read on the
+  // app repos), for the CI/CD rows of the Systems panel. Optional.
+  GITHUB_STATUS_TOKEN: z.string().optional(),
   // Set to "off" to keep the collectors from running (tests, one-off scripts).
   HELM_COLLECTORS: z.enum(["on", "off"]).optional(),
 });
