@@ -93,6 +93,8 @@ export async function buildScreen(db: Db, now = new Date()) {
       forecast: panel("forecast"),
       hourly: panel("hourly"),
       systems: panel("systems"),
+      host: panel("host"),
+      pipelines: panel("pipelines"),
       mail: panel("mail"),
       markets: panel("markets"),
       tasks: live(pickTasks(open, today)),

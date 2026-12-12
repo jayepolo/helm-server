@@ -33,9 +33,10 @@ async function accessToken(): Promise<string> {
   return cached.token;
 }
 
+// A collector whose credentials aren't set: the panel says "not configured".
 export class NotConfigured extends Error {
-  constructor() {
-    super("Gmail is not configured (GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN)");
+  constructor(message = "Gmail is not configured (GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN)") {
+    super(message);
   }
 }
 

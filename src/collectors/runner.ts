@@ -1,8 +1,10 @@
 import type { Db } from "@/db/client";
 import { collectForecast } from "./forecast";
+import { collectHost } from "./host";
 import { collectHourly } from "./hourly";
 import { collectMail, NotConfigured } from "./mail";
 import { collectMarkets } from "./markets";
+import { collectPipelines } from "./pipelines";
 import { recordError, recordOk } from "./state";
 import { collectSystems } from "./systems";
 import { collectWeather } from "./weather";
@@ -15,6 +17,8 @@ export const COLLECTORS = {
   forecast: { every: 60 * 60_000, staleAfter: 3 * 60 * 60_000, run: collectForecast },
   hourly: { every: 60 * 60_000, staleAfter: 3 * 60 * 60_000, run: collectHourly },
   systems: { every: 2 * 60_000, staleAfter: 10 * 60_000, run: collectSystems },
+  host: { every: 60_000, staleAfter: 5 * 60_000, run: collectHost },
+  pipelines: { every: 5 * 60_000, staleAfter: 20 * 60_000, run: collectPipelines },
   mail: { every: 5 * 60_000, staleAfter: 20 * 60_000, run: collectMail },
   markets: { every: 5 * 60_000, staleAfter: 30 * 60_000, run: collectMarkets },
 } as const;

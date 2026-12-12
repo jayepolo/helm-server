@@ -5,7 +5,9 @@ import { summarize } from "@/collectors/forecast";
 import { senderName } from "@/collectors/mail";
 import { recordError, recordOk } from "@/collectors/state";
 import { toReading } from "@/collectors/weather";
+import { judgeTraefik, judgeVps, memAvailable } from "@/collectors/host";
 import { hourlyUrl, toTrend } from "@/collectors/hourly";
+import { pickRuns } from "@/collectors/pipelines";
 import { summarize as summarizeMarket } from "@/collectors/markets";
 import { buildScreen, pickTasks, todayIn } from "@/screen/build";
 import { addProject, addTask } from "@/tasks/service";
@@ -45,7 +47,7 @@ describe("GET /api/v1/screen", () => {
     await recordError(db(), "mail", "not configured");
     const res = await get(READ);
     const body = await res.json();
-    expect(Object.keys(body.panels).sort()).toEqual(["forecast", "hourly", "mail", "markets", "projects", "systems", "tasks", "weather"]);
+    expect(Object.keys(body.panels).sort()).toEqual(["forecast", "host", "hourly", "mail", "markets", "pipelines", "projects", "systems", "tasks", "weather"]);
     expect(body.panels.weather).toMatchObject({ stale: false, error: null });
     expect(body.panels.mail).toMatchObject({ stale: true, error: "not configured", data: null });
     expect(body.panels.systems).toMatchObject({ stale: true, data: null });
@@ -111,6 +113,33 @@ describe("collectors' parsing", () => {
       { day: "2026-12-11", close: 7046.57 },
     ]);
     expect(() => summarizeMarket({ chart: { result: null, error: "x" } })).toThrow(/no chart/);
+  });
+
+  it("judges the VPS on disk, memory and the 5-minute load per core", () => {
+    const base = { name: "tanzu2", cores: 2, load: [0.4, 0.8, 1] as [number, number, number], mem_total_mb: 8000, mem_available_mb: 4000, disk_total_gb: 96, disk_free_gb: 37, uptime_s: 1 };
+    expect(judgeVps(base)).toMatchObject({ level: "ok", problems: [] });
+    expect(judgeVps({ ...base, disk_free_gb: 10 })).toMatchObject({ level: "warn", problems: ["disk 90% full"] });
+    expect(judgeVps({ ...base, mem_available_mb: 300, load: [9, 7, 5] })).toMatchObject({ level: "bad", problems: ["300 MB memory left", "load 7.0 on 2 cores"] });
+    expect(memAvailable("MemTotal: 8131468 kB\nMemFree: 1188968 kB\nMemAvailable: 4293668 kB\n")).toBe(4293668 * 1024);
+  });
+
+  it("counts Traefik's routes and flags rejected ones as a warning", () => {
+    const ok = judgeTraefik({ http: { routers: { total: 27, warnings: 0, errors: 0 }, services: { total: 16 } } }, "3.1.2", 4);
+    expect(ok).toMatchObject({ up: true, level: "ok", detail: "27 routes", version: "3.1.2" });
+    expect(judgeTraefik({ http: { routers: { total: 27, errors: 1 } } }, null, 4)).toMatchObject({ level: "warn", detail: "27 routes · 1 errors" });
+  });
+
+  it("takes each repo's newest build and newest promotion", () => {
+    const run = (path: string, status: string, conclusion: string | null, at: string) => ({ path, status, conclusion, created_at: at, updated_at: at, html_url: `u-${at}` });
+    const r = pickRuns([
+      run(".github/workflows/live-check.yml", "completed", "success", "5"),
+      run(".github/workflows/ci.yml", "in_progress", null, "4"),
+      run(".github/workflows/promote.yml", "completed", "failure", "3"),
+      run(".github/workflows/build-push.yml", "completed", "success", "2"),
+    ]);
+    expect(r.build).toEqual({ state: "running", at: "4", url: "u-4" });
+    expect(r.promote).toEqual({ state: "failure", at: "3", url: "u-3" });
+    expect(pickRuns([]).promote).toBeNull();
   });
 
   it("turns Open-Meteo's hourly arrays into one row per hour", () => {
